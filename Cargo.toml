@@ -7,6 +7,7 @@ edition = "2024"
 clap = { version = "4", features = ["derive"] }
 getrandom = "0.2"
 indicatif = "0.17"
+mouse_position = "0.1"
 sha2 = "0.10"
 sha3 = "0.10"
 zeroize = "1"

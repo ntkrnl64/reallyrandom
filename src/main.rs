@@ -1,5 +1,6 @@
 use clap::{Parser, ValueEnum};
 use indicatif::{ProgressBar, ProgressStyle};
+use mouse_position::mouse_position::Mouse;
 use sha2::{Digest, Sha512};
 use sha3::Shake256;
 use sha3::digest::{ExtendableOutput, XofReader};
@@ -113,24 +114,13 @@ fn build_alphabet(args: &Args) -> Vec<char> {
     chars
 }
 
-#[repr(C)]
-#[derive(Default)]
-struct Point {
-    x: i32,
-    y: i32,
-}
-
-#[link(name = "user32")]
-unsafe extern "system" {
-    fn GetCursorPos(point: *mut Point) -> i32;
-}
-
-fn cursor_pos() -> Point {
-    let mut p = Point::default();
-    unsafe {
-        GetCursorPos(&mut p);
+/// Cross-platform cursor position. Returns `None` on platforms / sessions
+/// where it isn't available (e.g. Wayland without a portal, headless, CI).
+fn cursor_pos() -> Option<(i32, i32)> {
+    match Mouse::get_mouse_position() {
+        Mouse::Position { x, y } => Some((x, y)),
+        Mouse::Error => None,
     }
-    p
 }
 
 fn fill_os_rng(buf: &mut [u8]) {
@@ -215,19 +205,26 @@ fn main() -> io::Result<()> {
         );
         let start = Instant::now();
         let duration = Duration::from_secs(args.duration);
-        let mut last = (i32::MIN, i32::MIN);
+        let mut last: Option<(i32, i32)> = None;
         let mut total = 0u32;
         let mut unique = 0u32;
+        let mut mouse_accessible = false;
         while start.elapsed() < duration {
-            let p = cursor_pos();
+            let pos = cursor_pos();
             let nanos = start.elapsed().as_nanos();
-            hasher.update(b"M|");
-            hasher.update(&p.x.to_le_bytes());
-            hasher.update(&p.y.to_le_bytes());
+            // Always include high-resolution timing — works on every platform,
+            // even when cursor position isn't available.
+            hasher.update(b"T|");
             hasher.update(&nanos.to_le_bytes());
-            if (p.x, p.y) != last {
-                unique += 1;
-                last = (p.x, p.y);
+            if let Some((x, y)) = pos {
+                mouse_accessible = true;
+                hasher.update(b"M|");
+                hasher.update(&x.to_le_bytes());
+                hasher.update(&y.to_le_bytes());
+                if last != Some((x, y)) {
+                    unique += 1;
+                    last = Some((x, y));
+                }
             }
             total += 1;
             if total % 32 == 0 {
@@ -242,14 +239,21 @@ fn main() -> io::Result<()> {
         }
         pb.finish_and_clear();
         if !args.quiet {
-            eprintln!(
-                "  collected {} samples ({} unique cursor positions)",
-                total, unique
-            );
-            if unique < 2 {
+            if !mouse_accessible {
                 eprintln!(
-                    "  warning: cursor never moved — relying on OS CSPRNG and timing jitter only."
+                    "  collected {} timing samples (cursor position unavailable on this session)",
+                    total
                 );
+            } else {
+                eprintln!(
+                    "  collected {} samples ({} unique cursor positions)",
+                    total, unique
+                );
+                if unique < 2 {
+                    eprintln!(
+                        "  warning: cursor never moved — relying on OS CSPRNG and timing jitter only."
+                    );
+                }
             }
         }
     }

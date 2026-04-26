@@ -22,7 +22,15 @@ cargo build --release
 ./target/release/reallyrandom --help
 ```
 
-Windows-only (uses `GetCursorPos` from `user32`).
+Cross-platform: cursor sampling uses the `mouse_position` crate
+(`GetCursorPos` on Windows, `CGEventSource` on macOS, X11 on Linux). On
+sessions where cursor position isn't available (Wayland without a portal,
+headless, CI), the mouse phase silently degrades to pure timing-jitter
+samples — everything else still works.
+
+Linux build prerequisite: `libxcb` / `libx11` development headers
+(`libx11-dev` on Debian/Ubuntu, `libX11-devel` on Fedora). Not needed on
+Windows or macOS.
 
 ## Usage
 
@@ -117,7 +125,9 @@ SHAKE256( "XOF" | seed )  →  rejection-sampled into the chosen alphabet
   contribution as defense against passive remote adversaries, not local ones.
 - The typed-text prompt echoes to the terminal — don't paste anything you
   consider secret on its own.
-- Windows-only. The cursor-position call uses `user32!GetCursorPos`.
+- On Wayland / headless sessions cursor sampling is unavailable; the mouse
+  phase falls back to timing-jitter only. The output is still safe (the OS
+  CSPRNG floor still holds), it just loses one entropy source.
 
 ## License
 
